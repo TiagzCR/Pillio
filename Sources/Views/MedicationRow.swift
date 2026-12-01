@@ -19,9 +19,19 @@ struct MedicationRow: View {
                 Text(medication.name).font(.headline).foregroundColor(.primary)
                 Text("Stock : \(medication.stock.formatted()) \(medication.unit)").font(.subheadline).foregroundColor(.secondary)
                 Text(medication.sortedReminderMinutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: " · ")).font(.caption).foregroundColor(.secondary)
+                if let threshold = medication.lowStockThreshold, medication.stock <= threshold {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("Stock faible.")
+                            .foregroundColor(.red)
+                    }
+                    .font(.caption)
+                }
             }
             Spacer()
             Image(systemName: "chevron.right").font(.caption.bold()).foregroundColor(.secondary)
         }.padding(.vertical, 4)
     }
 }
+

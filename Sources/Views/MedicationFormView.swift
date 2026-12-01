@@ -9,6 +9,7 @@ struct MedicationFormView: View {
 
     @State private var name = ""
     @State private var stock = ""
+    @State private var maximumStock = ""
     @State private var amount = "1"
     @State private var unit = "comprimé(s)"
     @State private var selectedGroupID: UUID?
@@ -29,6 +30,8 @@ struct MedicationFormView: View {
                             Text(unit).tag(unit)
                         }
                     }
+                    TextField("Quantité maximale (boîte neuve)", text: $maximumStock).keyboardType(.decimalPad)
+                    Text("Une alerte sera envoyée automatiquement quand il restera 30 % de cette quantité.").font(.caption).foregroundColor(.secondary)
                     TextField("Stock actuel", text: $stock).keyboardType(.decimalPad)
                     TextField("Quantité par prise", text: $amount).keyboardType(.decimalPad)
                 }
@@ -68,7 +71,7 @@ struct MedicationFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Annuler") { presentationMode.wrappedValue.dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Enregistrer", action: save).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reminderDates.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Enregistrer", action: save).disabled(!isFormValid) }
             }
             .onAppear(perform: loadValues)
             .sheet(isPresented: $showingPhotoPicker) {
@@ -91,6 +94,7 @@ struct MedicationFormView: View {
         guard let medication else { return }
         name = medication.name
         stock = String(medication.stock)
+        maximumStock = medication.maximumStock.map { String($0) } ?? ""
         amount = String(medication.amountPerDose)
         unit = medication.unit
         selectedGroupID = medication.groupID
@@ -99,12 +103,33 @@ struct MedicationFormView: View {
 
     private func save() {
         let parsedStock = Double(stock.replacingOccurrences(of: ",", with: ".")) ?? 0
+        let parsedMaximumStock = Double(maximumStock.replacingOccurrences(of: ",", with: "."))
         let parsedAmount = Double(amount.replacingOccurrences(of: ",", with: ".")) ?? 1
         let minutes = Array(Set(reminderDates.map { Calendar.current.component(.hour, from: $0) * 60 + Calendar.current.component(.minute, from: $0) })).sorted()
-        let value = Medication(id: medication?.id ?? UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines), stock: max(0, parsedStock), amountPerDose: max(0.01, parsedAmount), unit: unit, reminderMinutes: minutes, photoFilename: medication?.photoFilename, groupID: selectedGroupID)
+        let value = Medication(id: medication?.id ?? UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines), stock: max(0, parsedStock), amountPerDose: max(0.01, parsedAmount), unit: unit, reminderMinutes: minutes, photoFilename: medication?.photoFilename, groupID: selectedGroupID, maximumStock: parsedMaximumStock.map { max(0, $0) })
+        let wasAlreadyLow = medication.map { oldMedication in
+            guard let oldThreshold = oldMedication.lowStockThreshold else { return false }
+            return oldMedication.stock <= oldThreshold
+        } ?? false
         store.save(value, imageData: imageData)
         notifications.scheduleDaily(value)
+        if !wasAlreadyLow,
+           let threshold = value.lowStockThreshold,
+           value.stock <= threshold {
+            notifications.scheduleLowStockAlert(for: value)
+        }
         presentationMode.wrappedValue.dismiss()
+    }
+
+    private var isFormValid: Bool {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !reminderDates.isEmpty else { return false }
+        if medication == nil {
+            guard let maximum = Double(maximumStock.replacingOccurrences(of: ",", with: ".")), maximum > 0 else {
+                return false
+            }
+        }
+        return true
     }
 
     private func deleteMedication() {

@@ -42,7 +42,9 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         let prefix = medication.id.uuidString
         center.getPendingNotificationRequests { [weak self] pending in
             guard let self else { return }
-            let requestsToRemove = pending.filter { $0.identifier.hasPrefix(prefix) }.map(\.identifier)
+            let requestsToRemove = pending
+                .filter { $0.identifier.hasPrefix("\(prefix)-daily-") }
+                .map(\.identifier)
             self.center.removePendingNotificationRequests(withIdentifiers: requestsToRemove)
             for minutes in medication.sortedReminderMinutes {
                 let content = UNMutableNotificationContent()
@@ -56,6 +58,20 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                 self.center.add(request)
             }
         }
+    }
+
+    func scheduleLowStockAlert(for medication: Medication) {
+        let identifier = "\(medication.id.uuidString)-low-stock"
+        let content = UNMutableNotificationContent()
+        content.title = "Stock faible"
+        content.body = "Il reste peu de \(medication.name). Pensez à renouveler votre traitement."
+        content.sound = .default
+        content.categoryIdentifier = categoryID
+        content.userInfo = ["medicationID": medication.id.uuidString]
+
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+        center.add(request)
     }
 
     func removeNotifications(for id: UUID) {
@@ -100,4 +116,3 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         openMedication(id)
     }
 }
-
